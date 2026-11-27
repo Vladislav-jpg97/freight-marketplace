@@ -1,0 +1,26 @@
+# Виртуальное окружение
+.venv/
+
+# Служебные файлы Python
+__pycache__/
+*.py[cod]
+
+# Секреты — НИКОГДА не коммитим
+.env
+.env.*
+!.env.example
+
+# Кэш инструментов
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# Отчёты покрытия тестами
+.coverage
+htmlcov/
+
+# Редакторы и ОС
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

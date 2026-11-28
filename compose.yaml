@@ -1,0 +1,23 @@
+name: marketplace                     # имя проекта в Docker (иначе возьмётся имя папки)
+
+services:
+  db:                                 # имя сервиса — по нему будем обращаться в командах
+    image: postgres:18-alpine         # образ: PostgreSQL 18 на Alpine Linux
+    container_name: marketplace-db    # понятное имя контейнера
+    environment:                      # переменные окружения ВНУТРИ контейнера
+      POSTGRES_USER: ${POSTGRES_USER}         # значения подставятся из .env
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5433:5432"                   # твой компьютер:5433 → контейнер:5432
+    volumes:
+      - pgdata:/var/lib/postgresql    # данные БД живут в volume (путь для PostgreSQL 18!)
+    healthcheck:                      # Docker сам проверяет, готова ли база
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped           # перезапускать при сбое, пока не остановишь сам
+
+volumes:
+  pgdata:                             # объявляем volume

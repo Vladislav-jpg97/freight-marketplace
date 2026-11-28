@@ -618,11 +618,16 @@ git push
 **Урок 1.1 — Слоистая архитектура и Modular Monolith.**
 Разберём, чем монолит отличается от микросервисов и модульного монолита, и создадим в проекте структуру `app/core` и `app/modules/*` с правилами: какой слой что знает и какой модуль от кого может зависеть.
 
-> 📚 **Источники:**
-> - Docker — Get started: https://docs.docker.com/get-started/
-> - Docker Compose — file reference: https://docs.docker.com/reference/compose-file/
-> - PostgreSQL Docker image (раздел про PGDATA в 18+): https://hub.docker.com/_/postgres
-> - FastAPI — Run a server manually / FastAPI CLI: https://fastapi.tiangolo.com/fastapi-cli/
-> - asyncpg — Usage: https://magicstack.github.io/asyncpg/current/usage.html
-> - PEP 758 — except без скобок: https://peps.python.org/pep-0758/
-> - MyPy — Missing imports: https://mypy.readthedocs.io/en/stable/running_mypy.html#missing-imports
+> 📚 **Источники**
+>
+> 🇷🇺 На русском:
+> - FastAPI — официальная документация на русском: https://fastapi.tiangolo.com/ru/
+> - PostgreSQL — документация на русском (перевод Postgres Professional): https://postgrespro.ru/docs/postgresql
+> - Хабр — «Руководство по Docker Compose для начинающих»: https://habr.com/ru/post/450312/
+>   ⚠️ Статья 2019 года: там старая команда `docker-compose` (через дефис) и файл `docker-compose.yml`. Сейчас пишут `docker compose` (через пробел) и `compose.yaml`. Принципы те же.
+>
+> 🇬🇧 Только на английском (перевода нет):
+> - Образ PostgreSQL на Docker Hub (раздел про хранение данных в 18+): https://hub.docker.com/_/postgres
+> - asyncpg — использование: https://magicstack.github.io/asyncpg/current/usage.html
+> - PEP 758 — `except` без скобок: https://peps.python.org/pep-0758/
+> - MyPy — отсутствующие типы библиотек: https://mypy.readthedocs.io/en/stable/running_mypy.html#missing-imports

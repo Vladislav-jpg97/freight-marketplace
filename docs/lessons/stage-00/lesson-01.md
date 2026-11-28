@@ -410,7 +410,11 @@ Story — общая цель пользователя («хочу отклик�
 **Урок 0.2 — Рабочее окружение.**
 Установим Python 3.14 и Poetry, создадим проект с `pyproject.toml`, подключим Ruff (проверка стиля) и MyPy (проверка типов), создадим публичный репозиторий на GitHub и сделаем первый коммит с этой документацией.
 
-> 📚 **Источники:**
-> - Martin Fowler — Given When Then: https://martinfowler.com/bliki/GivenWhenThen.html
-> - Mermaid — State diagrams: https://mermaid.js.org/syntax/stateDiagram.html
-> - MDN — HTTP status codes: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status
+> 📚 **Источники**
+>
+> 🇷🇺 На русском:
+> - MDN — Коды ответа HTTP: https://developer.mozilla.org/ru/docs/Web/HTTP/Status
+>
+> 🇬🇧 Только на английском (перевода нет):
+> - Martin Fowler — Given When Then (короткая заметка): https://martinfowler.com/bliki/GivenWhenThen.html
+> - Mermaid — диаграммы состояний: https://mermaid.js.org/syntax/stateDiagram.html

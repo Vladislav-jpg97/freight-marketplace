@@ -609,10 +609,15 @@ poetry run mypy app
 **Урок 0.3 — Первый запуск.**
 Поднимем PostgreSQL 18 в Docker одной командой (без установки базы в систему), напишем минимальное FastAPI-приложение с эндпоинтом `/health`, который проверяет, что база доступна, и запишем инструкцию запуска в `docs/guides/setup.md`.
 
-> 📚 **Источники:**
-> - Poetry — Introduction и установка: https://python-poetry.org/docs/
-> - Poetry — Basic usage: https://python-poetry.org/docs/basic-usage/
-> - Ruff — Configuration: https://docs.astral.sh/ruff/configuration/
-> - MyPy — Strict mode: https://mypy.readthedocs.io/en/stable/getting_started.html#strict-mode-and-configuration
-> - Pro Git (бесплатная книга, есть на русском): https://git-scm.com/book/ru/v2
-> - Conventional Commits: https://www.conventionalcommits.org/ru/v1.0.0/
+> 📚 **Источники**
+>
+> 🇷🇺 На русском:
+> - Pro Git — бесплатная книга о Git (официальный перевод): https://git-scm.com/book/ru/v2
+> - Conventional Commits — соглашение о коммитах: https://www.conventionalcommits.org/ru/v1.0.0/
+> - Хабр — «Poetry — прекрасная альтернатива pip (шпаргалка)»: https://habr.com/ru/post/593529/
+>   ⚠️ Статья 2021 года, под Poetry 1.x: зависимости там записываются в `[tool.poetry.dependencies]`, а у нас Poetry 2.x пишет в стандартные `[project]` и `[dependency-groups]`. Команды (`add`, `install`, `run`) те же.
+>
+> 🇬🇧 Официальная документация (только на английском):
+> - Poetry: https://python-poetry.org/docs/
+> - Ruff — настройка: https://docs.astral.sh/ruff/configuration/
+> - MyPy — строгий режим: https://mypy.readthedocs.io/en/stable/getting_started.html#strict-mode-and-configuration

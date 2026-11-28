@@ -376,6 +376,7 @@ poetry add --group dev ruff mypy
 ```toml
 [tool.ruff]
 line-length = 88          # максимальная длина строки (стандарт Black/Ruff)
+extend-exclude = ["docs"] # не проверять примеры кода в документации
 
 [tool.ruff.lint]
 # Какие группы правил включаем:

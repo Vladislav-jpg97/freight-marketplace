@@ -8,6 +8,8 @@ authors = [
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "fastapi[standard] (>=0.165.0,<0.166.0)",
+    "asyncpg (>=0.32.0,<0.33.0)"
 ]
 
 
@@ -40,3 +42,7 @@ select = [
 [tool.mypy]
 python_version = "3.14"
 strict = true             # строгий режим: типы обязательны везде
+
+[[tool.mypy.overrides]]
+module = ["asyncpg", "asyncpg.*"]
+ignore_missing_imports = true

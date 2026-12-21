@@ -1,555 +1,865 @@
-# Урок 0.2 — Рабочее окружение
+# Урок 1.2 — Repository, Service Layer, Dependency Injection
 
-**Этап:** 0 — Подготовка
+**Этап:** 1 — Архитектура
 **Продолжительность:** 2 часа
 **Статус:** Не начат
+**Ветка:** `feature/shipments-in-memory`
 
 ## 🎯 Цель урока
 
-Подготовить «рабочее место», в котором мы будем писать проект все следующие 3 месяца.
+Написать первый настоящий модуль `shipments` по слоям (Router → Service → Repository), пока **без базы данных**: данные хранятся в памяти. И понять главное: как слои соединяются между собой и почему хранилище можно заменить, не трогая бизнес-правила.
 
-После урока у тебя будет:
-- установленный Python 3.14;
-- проект под управлением **Poetry** с файлами `pyproject.toml` и `poetry.lock`;
-- настроенные **Ruff** (стиль кода) и **MyPy** (проверка типов);
-- публичный репозиторий на **GitHub** с первым коммитом — документацией проекта.
-
-И главное — ты будешь понимать, **зачем** нужен каждый из этих инструментов, а не просто вводить команды.
+После урока ты сможешь:
+- объяснить, что такое паттерн Repository и зачем нужен «контракт» хранилища;
+- написать сервис с бизнес-правилом и доменными исключениями;
+- объяснить, что такое Dependency Injection и как это делает `Depends` в FastAPI;
+- назвать, какие принципы SOLID мы применили и где именно.
 
 ## 📚 Что изучим сегодня
 
-1. Виртуальное окружение — зачем каждому проекту своя «коробка».
-2. Poetry — управление зависимостями проекта.
-3. `pyproject.toml` и `poetry.lock` — паспорт проекта и точный рецепт.
-4. Ruff и MyPy — три вида проверки кода.
-5. Git — точки сохранения для кода.
-6. GitHub — копия проекта в облаке и твоё портфолио.
-7. Как писать понятные коммиты.
+1. Повторение: классы, `dataclass`, `Enum`, `async/await`, Pydantic.
+2. Как запрос проходит через слои.
+3. Repository: контракт и реализация (`Protocol`).
+4. Service: бизнес-правила и доменные исключения.
+5. Dependency Injection: что это и как работает `Depends`.
+6. SOLID на живом коде.
 
 ## ⏱️ План на 2 часа
 
 | Блок | Время |
 |---|---:|
-| Теория (разделы 1–7) | 40 мин |
-| Совместная настройка (шаги 1–8) | 60 мин |
-| Практика: увидеть, как Ruff и MyPy ловят ошибки | 10 мин |
+| Повторение + теория (разделы 0–5) | 40 мин |
+| Совместная работа: пишем модуль (шаги 0–8) | 55 мин |
+| Практика: добавляем отмену груза | 15 мин |
 | Проверка знаний и итоги | 10 мин |
 
 ---
 
 ## 📖 Теория
 
-### 1. Виртуальное окружение — своя «коробка» для каждого проекта
+### 0. Быстрое повторение
 
-Представь, что у тебя два проекта:
-- старый проект работает с FastAPI версии **0.100**;
-- новый проект (маркетплейс) — с FastAPI версии **0.163**.
+Всё это ты знаешь, но давно не писал. Вспомним то, что встретится в коде сегодня.
 
-Если ставить библиотеки «в систему», на компьютере может быть **только одна** версия FastAPI. Обновишь для нового проекта — сломается старый.
+**Класс и конструктор.**
+```python
+class Greeter:
+    def __init__(self, name: str) -> None:    # конструктор: вызывается при создании объекта
+        self._name = name                     # «_» в начале = «внутреннее, снаружи не трогаем»
 
-**Виртуальное окружение** (virtual environment, папка `.venv`) — это отдельная коробка с инструментами для конкретного проекта: свой Python, свои библиотеки, свои версии. Проекты друг другу не мешают.
+    def hello(self) -> str:
+        return f"Hello, {self._name}"
 
-```text
-Компьютер
-├── old-project/
-│   └── .venv/   → FastAPI 0.100
-└── marketplace/
-    └── .venv/   → FastAPI 0.163, SQLAlchemy 2.x ...
+g = Greeter("Ivan")        # создали объект
+print(g.hello())
 ```
 
-> 🧠 Правило: **никогда не ставь библиотеки проекта в систему**. Всегда — в `.venv` проекта. Папка `.venv` никогда не попадает в git: её можно в любой момент удалить и создать заново одной командой (`poetry install`).
+**`dataclass` — класс «только с данными».** Вместо ручного `__init__` Python генерирует его сам:
+```python
+from dataclasses import dataclass
 
----
+@dataclass
+class Point:
+    x: int
+    y: int = 0            # значение по умолчанию
 
-### 2. Poetry — управление зависимостями проекта
-
-Без специального инструмента работа с зависимостями выглядит так: создать окружение (`python -m venv .venv`), активировать его, ставить пакеты через `pip install`, вручную записывать версии в `requirements.txt` — и всё равно не знать точных версий зависимостей твоих зависимостей.
-
-**Poetry** — бесплатный open-source инструмент, который делает всё это за тебя:
-
-| Задача | Без Poetry | С Poetry |
-|---|---|---|
-| Создать виртуальное окружение | `python -m venv .venv` | создаётся автоматически |
-| Установить библиотеку | `pip install` + вручную дописать в `requirements.txt` | `poetry add` — ставит и записывает сам |
-| Зафиксировать точные версии | `pip freeze` (смешивает всё подряд) | `poetry.lock` — автоматически |
-| Разделить «для сервера» и «для разработки» | Два файла `requirements*.txt` | Группы зависимостей (`--group dev`) |
-| Запустить команду в окружении | Сначала активировать `.venv` | `poetry run <команда>` |
-| Развернуть проект на другом компьютере | `pip install -r requirements.txt` | `poetry install` |
-
-**Почему Poetry, а не другие варианты:**
-
-| Вариант | Плюсы | Минусы |
-|---|---|---|
-| pip + venv | Встроены в Python | Нет lock-файла, всё вручную |
-| **Poetry** ✅ | Зрелый (с 2018 г.), очень популярен в компаниях и вакансиях, lock-файл, группы зависимостей | Не устанавливает сам Python (есть экспериментальная команда), медленнее uv |
-| uv | Очень быстрый, ставит Python | Новее — реже встречается в существующих проектах компаний |
-
-> 💡 **Важно:** Poetry 2.x использует **стандартный** формат `pyproject.toml` (секции `[project]` и `[dependency-groups]` описаны в стандартах Python). Поэтому если когда-нибудь захочешь перейти на другой инструмент — файл проекта переписывать почти не придётся.
-
-**Одна особенность Poetry:** он работает с Python, который уже установлен на компьютере, но сам его (стабильно) не устанавливает. Поэтому Python 3.14 мы поставим отдельно — шаг 2.
-
----
-
-### 3. `pyproject.toml` и `poetry.lock` — паспорт и рецепт
-
-**`pyproject.toml`** — главный файл настроек Python-проекта, его «паспорт». Это стандарт Python (а не придумка Poetry), его понимают все современные инструменты.
-
-```toml
-[project]
-name = "marketplace"
-version = "0.1.0"
-requires-python = ">=3.14"           # проекту нужен Python 3.14 или новее
-dependencies = [
-    "fastapi (>=0.163,<0.164)",       # диапазон допустимых версий
-]
-
-[dependency-groups]
-dev = ["ruff (...)", "mypy (...)"]    # нужны только разработчику, не на сервере
-
-[tool.poetry]
-package-mode = false                  # это приложение, а не библиотека
-
-[tool.ruff]                           # здесь же живут настройки инструментов
+p = Point(x=5)            # Point(x=5, y=0)
 ```
 
-**`poetry.lock`** — файл, который Poetry создаёт сам. В нём записаны **точные** версии всех библиотек, включая зависимости зависимостей.
+**`Enum` / `StrEnum` — набор допустимых значений.** Нужен для статусов, чтобы не писать «магические строки»:
+```python
+from enum import StrEnum
 
-Аналогия:
-- `pyproject.toml` — «нужна мука, примерно 500 грамм» (диапазон версий);
-- `poetry.lock` — «мука такой-то марки, ровно 512 грамм, партия №…» (точные версии).
+class Color(StrEnum):
+    RED = "red"
+    BLUE = "blue"
 
-**Зачем нужен lock-файл?** Без него ты через месяц поставишь проект на другом компьютере (или на сервере, или в CI) и получишь **другие** версии библиотек. Программа, которая работала у тебя, внезапно сломается. С `poetry.lock` у всех ставится одно и то же.
+Color.RED == "red"        # True: StrEnum сравнивается как строка
+```
 
-> 🧠 Оба файла **обязательно** коммитим в git. Руками `poetry.lock` никогда не редактируем.
+**`async` / `await`.** Функция `async def` — «асинхронная»: пока она ждёт (например, ответа базы), программа может заниматься другими запросами. Вызвать её можно только с `await`:
+```python
+async def get_user(): ...
+user = await get_user()     # внутри другой async-функции
+```
 
-**Что такое `dev`-зависимости?** Ruff, MyPy, pytest нужны только при разработке. На production-сервере их ставить незачем: лишний вес и лишние уязвимости. Поэтому они лежат в отдельной группе `dev`, и на сервере мы поставим проект без неё (`poetry install --without dev`).
+**Pydantic.** Класс-схема, который **проверяет данные**: типы и ограничения.
+```python
+from pydantic import BaseModel, Field
 
-**Что такое `package-mode = false`?** Poetry изначально создавался для библиотек, которые публикуют на PyPI. Наш маркетплейс — **приложение** (сервис), его никто не будет ставить через `pip install`. Этот флаг говорит Poetry: «управляй только зависимостями, не пытайся собрать из проекта пакет». Без него `poetry install` будет требовать структуру библиотеки и ругаться.
+class Item(BaseModel):
+    title: str = Field(min_length=3)      # минимум 3 символа
+    weight: int = Field(gt=0)             # строго больше нуля
 
----
-
-### 4. Ruff и MyPy — три вида проверки кода
-
-Сравним с проверкой текста в Word:
-
-| Инструмент | Аналогия | Что делает | Пример |
-|---|---|---|---|
-| **Ruff format** (форматтер) | Автовыравнивание текста | Сам расставляет отступы, пробелы, кавычки | `x=1+2` → `x = 1 + 2` |
-| **Ruff check** (линтер) | Проверка орфографии | Находит подозрительный код и плохие практики | Импорт, который нигде не используется |
-| **MyPy** (тайп-чекер) | Проверка смысла | Находит ошибки типов **без запуска** программы | Передали строку туда, где ждут число |
-
-**Зачем это нужно, если код и так работает?**
-
-1. **Ошибки находятся до запуска.** MyPy увидит `add("1", "2")` вместо `add(1, 2)` сразу, а не когда упадёт сервер.
-2. **Единый стиль.** Код выглядит одинаково независимо от того, кто и когда его писал. На код-ревью обсуждают логику, а не пробелы.
-3. **Так работают в командах.** CI (этап 9) не пропустит код, который не проходит проверки. Привыкаем с первого дня.
-
-**Почему MyPy в строгом режиме (`strict = true`)?**
-Строгий режим требует указывать типы у всех функций. Сначала это немного раздражает, но FastAPI, Pydantic и SQLAlchemy 2.x **построены на аннотациях типов**: FastAPI по типам валидирует запросы, SQLAlchemy по `Mapped[int]` понимает колонки. Привычка писать типы — это не формальность, а основа всего нашего стека. Начинать строго проще, чем потом исправлять сотни мест.
+Item(title="ab", weight=5)                # ValidationError: слишком короткое название
+```
+FastAPI делает это автоматически: если приходит неправильный JSON, клиент получает `422` и не доходит до нашего кода.
 
 ---
 
-### 5. Git — точки сохранения для кода
+### 1. Как запрос проходит через слои
 
-**Git** — система контроля версий. Аналогия — **сохранения в игре**:
-- **коммит** (commit) — точка сохранения: снимок всех файлов проекта в определённый момент + описание «что изменилось»;
-- если что-то сломал — можно вернуться к любому сохранению;
-- видно историю: кто, когда и зачем менял каждую строку.
-
-**Три зоны, через которые проходит файл:**
+Возьмём запрос «опубликовать груз» (`POST /shipments/{id}/publish`):
 
 ```mermaid
-flowchart LR
-    A[Рабочая папка<br/>ты меняешь файлы] -->|git add| B[Staging<br/>«что войдёт в коммит»]
-    B -->|git commit| C[Репозиторий<br/>история коммитов]
-    C -->|git push| D[GitHub<br/>облачная копия]
+sequenceDiagram
+    participant C as Клиент
+    participant R as Router
+    participant S as Service
+    participant Rep as Repository
+    C->>R: POST /shipments/42/publish
+    R->>S: publish(42)
+    S->>Rep: get(42)
+    Rep-->>S: Shipment (draft)
+    Note over S: Правило: публиковать можно только draft ✅
+    S->>Rep: save(shipment со статусом published)
+    Rep-->>S: Shipment
+    S-->>R: Shipment
+    R-->>C: 200 OK + JSON
 ```
 
-**Зачем промежуточная зона staging?** Допустим, ты поправил 5 файлов: 3 — про авторизацию, 2 — опечатки в документации. Через `git add` можно отправить в коммит только 3 файла про авторизацию, а опечатки — отдельным коммитом. История получается аккуратной: один коммит = одно логическое изменение.
+А если груз уже опубликован:
 
-**`.gitignore`** — список того, что git должен игнорировать:
+```mermaid
+sequenceDiagram
+    participant C as Клиент
+    participant R as Router
+    participant S as Service
+    participant Rep as Repository
+    C->>R: POST /shipments/42/publish
+    R->>S: publish(42)
+    S->>Rep: get(42)
+    Rep-->>S: Shipment (published)
+    Note over S: Правило нарушено ❌ → ConflictError
+    S-->>R: исключение ConflictError
+    R-->>C: 409 Conflict
+```
 
-| Что игнорируем | Почему |
-|---|---|
-| `.venv/` | Огромная папка, создаётся заново командой `poetry install` |
-| `__pycache__/` | Служебные файлы Python, создаются автоматически |
-| `.env` | **Секреты** (пароли БД, ключи JWT). Попав на GitHub, они становятся публичными навсегда |
-| `.mypy_cache/`, `.ruff_cache/` | Кэш инструментов |
-
-> ⚠️ **Про `.env` — очень важно.** Даже если ты удалишь файл с паролем следующим коммитом, он останется в истории git, и его можно достать. Боты постоянно сканируют GitHub в поисках утёкших ключей. Поэтому `.env` попадает в `.gitignore` **до** того, как появится.
+Обрати внимание на **кто что знает**: сервис не знает слова «409», он говорит «конфликт» (исключение). Роутер переводит «конфликт» в код 409.
 
 ---
 
-### 6. GitHub — облачная копия и портфолио
+### 2. Repository: контракт и реализация
 
-| Git | GitHub |
-|---|---|
-| Программа на твоём компьютере | Сайт (сервис) в интернете |
-| Хранит историю локально | Хранит копию репозитория в облаке |
-| Работает без интернета | Нужен для бэкапа, совместной работы, CI/CD |
+**Паттерн Repository** — прячет за простым интерфейсом то, **как именно** хранятся данные. Для сервиса хранилище выглядит как «коллекция грузов»: добавить, найти, сохранить. А где лежат данные (в памяти, в PostgreSQL, в файле), сервису безразлично.
 
-Зачем нам GitHub:
-1. **Бэкап** — сломался компьютер, а проект цел.
-2. **Портфолио** — работодатель увидит не только код, но и историю: как ты думал, как шёл шаг за шагом.
-3. **GitHub Actions** (этап 9) — автоматические проверки и деплой. Для **публичных** репозиториев — бесплатно и без лимита минут.
+Аналогия: **розетка**. Прибору всё равно, откуда электричество: из ТЭЦ, солнечных батарей или генератора. У него есть вилка, и в розетке — стандарт. Меняется источник — прибор не меняется.
 
-Поэтому репозиторий делаем **публичным**. Секретов в нём не будет — они в `.env`, который игнорируется.
-
----
-
-### 7. Как писать понятные коммиты
-
-Плохая история коммитов:
-
-```text
-fix
-update
-asdf
-работает!!!
-```
-
-Через месяц невозможно понять, что где менялось.
-
-Мы используем стандарт **Conventional Commits** — формат `тип: что сделано`:
-
-| Тип | Когда | Пример |
-|---|---|---|
-| `feat` | Новая функциональность | `feat: add shipment creation endpoint` |
-| `fix` | Исправление ошибки | `fix: return 404 for draft shipment of another user` |
-| `docs` | Документация | `docs: add lesson 0.2` |
-| `refactor` | Улучшение кода без изменения поведения | `refactor: move status rules to service` |
-| `test` | Тесты | `test: add tests for application withdrawal` |
-| `chore` | Настройка, зависимости, инфраструктура | `chore: configure ruff and mypy` |
-
-Правила:
-- одно сообщение — одно логическое изменение;
-- в повелительном наклонении: «add», а не «added»;
-- коротко, до ~70 символов;
-- пишем на **английском** — стандарт индустрии и плюс для портфолио.
-
----
-
-## 🛠️ Совместная настройка (60 мин)
-
-> 💻 Команды даны для **Windows (PowerShell)** и **macOS / Linux**. Где команда одинаковая — она одна.
-
-### Шаг 1. Установить Git (5 мин)
-
-Проверь, может он уже есть:
-
-```bash
-git --version
-```
-
-Если команда не найдена:
-- **Windows:** скачай Git for Windows с https://git-scm.com/downloads и установи с настройками по умолчанию. Вместе с ним установится **Git Credential Manager** — он поможет войти в GitHub через браузер.
-- **macOS:** `xcode-select --install`
-- **Linux (Ubuntu):** `sudo apt install git`
-
-Представься git'у (эти данные будут в каждом коммите). Email — тот же, что на GitHub:
-
-```bash
-git config --global user.name "Твоё Имя"
-git config --global user.email "твой@email.com"
-git config --global init.defaultBranch main
-```
-
-`init.defaultBranch main` — чтобы главная ветка называлась `main`, как на GitHub.
-
----
-
-### Шаг 2. Установить Python 3.14 (7 мин)
-
-Проверь, может он уже есть:
-
-```bash
-# Windows
-py -3.14 --version
-
-# macOS / Linux
-python3.14 --version
-```
-
-Если нет:
-- **Windows / macOS:** скачай установщик Python 3.14 с https://www.python.org/downloads/. На Windows при установке **обязательно** поставь галочку **«Add python.exe to PATH»**.
-- **Linux:** проще всего установить Python через сам Poetry после шага 3: `poetry python install 3.14` (это экспериментальная, но рабочая функция Poetry 2.x).
-
-> ❓ **Почему 3.14, а не 3.15?** Python 3.15 вышел в октябре 2026, но библиотеки с частями на C (`asyncpg`, `argon2-cffi`) выпускают готовые сборки под новую версию с задержкой. Если сборки нет, установка пытается компилировать из исходников и часто падает с непонятной ошибкой. 3.14 — проверенный и стабильный выбор. Перейти на 3.15 потом — пара команд.
-
----
-
-### Шаг 3. Установить Poetry (5 мин)
-
-Официальный установщик ставит Poetry в **собственное** изолированное окружение, чтобы он не смешивался с библиотеками проектов.
-
-**Windows (PowerShell):**
-```powershell
-(Invoke-WebRequest -Uri https://install.python-poetry.org -UseBasicParsing).Content | py -
-```
-
-**macOS / Linux:**
-```bash
-curl -sSL https://install.python-poetry.org | python3 -
-```
-
-В конце установщик напишет, в какую папку положил `poetry`, и попросит добавить её в `PATH`, если её там нет. Обычно это:
-- Windows: `%APPDATA%\Python\Scripts`
-- macOS / Linux: `~/.local/bin`
-
-**Закрой и заново открой терминал** и проверь:
-
-```bash
-poetry --version
-```
-
-Должна быть версия **2.x** (на момент написания — 2.4).
-
-**Одна полезная настройка:**
-
-```bash
-poetry config virtualenvs.in-project true
-```
-
-По умолчанию Poetry прячет окружения в служебную папку где-то в профиле пользователя. С этой настройкой `.venv` будет лежать **прямо в папке проекта**: VS Code сам его найдёт, а удалить окружение можно, просто удалив папку.
-
----
-
-### Шаг 4. Создать проект (8 мин)
-
-Перейди в папку `marketplace` (ту, что распаковал из архива):
-
-```bash
-cd путь/к/marketplace
-```
-
-Создай `pyproject.toml`:
-
-```bash
-poetry init --no-interaction --name marketplace --description "Backend маркетплейса грузоперевозок" --python ">=3.14"
-```
-
-- `--no-interaction` — не задавать вопросы, взять значения из флагов;
-- `--python ">=3.14"` — записать в файл `requires-python = ">=3.14"`.
-
-Открой появившийся `pyproject.toml` и **добавь в конец** две строки:
-
-```toml
-[tool.poetry]
-package-mode = false
-```
-
-Зачем — объяснено в разделе 3 теории: мы делаем приложение, а не библиотеку.
-
-Теперь скажи Poetry, какой Python использовать для окружения проекта:
-
-```bash
-poetry env use 3.14
-```
-
-Poetry найдёт Python 3.14 и создаст папку `.venv`. Если он не нашёл Python — укажи полный путь, например `poetry env use C:\Users\Имя\AppData\Local\Programs\Python\Python314\python.exe`.
-
-Проверь, что всё в порядке:
-
-```bash
-poetry check
-```
-
-Должно быть `All set!`.
-
----
-
-### Шаг 5. Подключить Ruff и MyPy (7 мин)
-
-```bash
-poetry add --group dev ruff mypy
-```
-
-Что произошло (посмотри сам):
-1. Ruff и MyPy установились в `.venv`.
-2. В `pyproject.toml` появилась секция `[dependency-groups]` с группой `dev`.
-3. Появился `poetry.lock` с точными версиями.
-
-Обрати внимание на запись версий, например `"ruff (>=0.17.6,<0.18.0)"`. Poetry сам выбрал безопасный диапазон: «эта версия и новее, но не следующая крупная», потому что крупные версии могут ломать совместимость.
-
-Теперь добавь настройки инструментов **в конец** `pyproject.toml`:
-
-```toml
-[tool.ruff]
-line-length = 88          # максимальная длина строки (стандарт Black/Ruff)
-extend-exclude = ["docs"] # не проверять примеры кода в документации
-
-[tool.ruff.lint]
-# Какие группы правил включаем:
-select = [
-    "E",    # pycodestyle — базовый стиль (PEP 8)
-    "F",    # pyflakes — реальные ошибки: неиспользуемые импорты, неопределённые имена
-    "I",    # isort — порядок импортов
-    "UP",   # pyupgrade — использовать современный синтаксис Python
-    "B",    # bugbear — частые источники багов
-    "SIM",  # упрощение кода
-]
-
-[tool.mypy]
-python_version = "3.14"
-strict = true             # строгий режим: типы обязательны везде
-```
-
-> 💡 Версию Python для Ruff указывать не нужно — он сам читает `requires-python` из того же файла.
-
-**Почему именно эти правила?** Ruff умеет 800+ правил. Если включить все, он будет ругаться на мелочи, и ты перестанешь обращать внимание на предупреждения. Этот набор — разумный минимум: ловит настоящие ошибки и держит стиль, но не душит. Добавим правил позже, когда понадобятся.
-
-**VS Code:** нажми `Ctrl+Shift+P` → «Python: Select Interpreter» → выбери `.venv` из папки проекта. Установи расширения **Python** и **Ruff** — подсветка ошибок появится прямо в редакторе.
-
----
-
-### Шаг 6. Создать `.gitignore` (5 мин)
-
-Создай в корне `marketplace` файл `.gitignore`:
-
-```gitignore
-# Виртуальное окружение
-.venv/
-
-# Служебные файлы Python
-__pycache__/
-*.py[cod]
-
-# Секреты — НИКОГДА не коммитим
-.env
-.env.*
-!.env.example
-
-# Кэш инструментов
-.mypy_cache/
-.ruff_cache/
-.pytest_cache/
-
-# Отчёты покрытия тестами
-.coverage
-htmlcov/
-
-# Редакторы и ОС
-.vscode/
-.idea/
-.DS_Store
-Thumbs.db
-```
-
-Обрати внимание на строку `!.env.example`: знак `!` означает «**кроме**». Файл `.env.example` (шаблон без реальных паролей) мы будем коммитить, чтобы было понятно, какие переменные нужны проекту. Это появится в уроке 2.1.
-
----
-
-### Шаг 7. Первый коммит (8 мин)
-
-```bash
-git init
-git status
-```
-
-`git status` покажет все файлы как «untracked» (git о них ещё не знает). **Проверь глазами**, что в списке **нет** `.venv/` — значит `.gitignore` работает.
-
-Делаем два коммита — по смыслу изменений, как учились в разделе 7:
-
-```bash
-# Коммит 1: документация, которую мы уже написали
-git add README.md docs/
-git commit -m "docs: add project roadmap, MVP and lessons"
-
-# Коммит 2: настройка проекта
-git add pyproject.toml poetry.lock .gitignore app/
-git commit -m "chore: set up project with poetry, ruff and mypy"
-```
-
-Посмотри историю:
-
-```bash
-git log --oneline
-```
-
-Должно быть два коммита.
-
----
-
-### Шаг 8. Отправить на GitHub (10 мин)
-
-**8.1. Создать репозиторий на сайте**
-
-1. Зайди на https://github.com → кнопка **New** (или «+» → New repository).
-2. **Repository name:** `freight-marketplace`
-3. **Description:** `Backend for a freight marketplace — FastAPI, PostgreSQL, SQLAlchemy`
-4. **Public** ✅
-5. ⚠️ **НЕ ставь** галочки «Add README», «.gitignore», «license» — у нас уже всё есть. Если поставить, GitHub создаст свой коммит, и история не совпадёт с локальной.
-6. Нажми **Create repository**.
-
-**8.2. Связать локальный репозиторий с GitHub**
-
-GitHub покажет команды — нам нужен блок «…or push an existing repository»:
-
-```bash
-git remote add origin https://github.com/ТВОЙ_ЛОГИН/freight-marketplace.git
-git push -u origin main
-```
-
-- `remote add origin` — «запомни адрес облачной копии под именем `origin`»;
-- `push -u origin main` — отправить ветку `main` и запомнить связь, чтобы дальше писать просто `git push`.
-
-**8.3. Вход в GitHub**
-
-GitHub давно не принимает пароль от аккаунта в терминале. Варианты:
-- **Windows:** Git Credential Manager сам откроет браузер — нажми «Authorize». Готово.
-- **macOS / Linux:** проще всего бесплатный GitHub CLI: установи по инструкции https://cli.github.com, затем выполни `gh auth login` и выбери HTTPS + вход через браузер. После этого повтори `git push -u origin main`.
-
-Обнови страницу репозитория на GitHub — там должна появиться документация. Открой `docs/roadmap/03-mvp.md` прямо на GitHub: диаграммы Mermaid отрисуются сами.
-
----
-
-## 🧑‍💻 Практика: увидеть проверки в деле (10 мин)
-
-Цель — своими глазами увидеть, что ловят Ruff и MyPy.
-
-**1.** Создай временный файл `app/playground.py` с **намеренно плохим** кодом:
+Здесь «стандарт розетки» — это **контракт**: список методов, которые обязан уметь репозиторий. В Python такой контракт записывают через `Protocol`:
 
 ```python
-import os
-def add(a, b):
-    return a+b
-result = add("1", "2")
+class ShipmentRepository(Protocol):
+    async def add(self, shipment: Shipment) -> Shipment: ...
+    async def get(self, shipment_id: UUID) -> Shipment | None: ...
+    async def list_all(self) -> list[Shipment]: ...
+    async def save(self, shipment: Shipment) -> Shipment: ...
 ```
 
-**2.** Запусти проверки и прочитай, что они пишут:
+`...` вместо тела — «здесь только описание, реализации нет».
 
-```bash
+**Реализации** контракта — обычные классы, которые умеют все эти методы:
+
+| Реализация | Когда |
+|---|---|
+| `InMemoryShipmentRepository` (словарь в памяти) | Сегодня |
+| `SqlAlchemyShipmentRepository` (PostgreSQL) | Урок 3.5 |
+
+> 🧠 **Что такое `Protocol`.** Класс «подходит» под протокол, если у него есть нужные методы с нужными типами. Наследоваться от протокола не нужно: если «ходит как утка и крякает как утка», то это утка (структурная типизация). MyPy проверяет соответствие автоматически.
+>
+> **Почему не абстрактный класс (`ABC`)?** ABC требует явного наследования. С `Protocol` реализации ничего не знают о контракте, а значит, проще писать тестовые «заглушки» (мы увидим это в шаге 8).
+
+**Зачем начинать с хранилища в памяти?** Чтобы сначала отладить **логику** и API, не отвлекаясь на базу данных. А когда дойдём до SQLAlchemy, заменим только репозиторий. Сервис и роутер не изменятся: это и проверка того, что архитектура работает.
+
+**Почему названия методов `add` / `get` / `list_all` / `save`, а не `insert` / `select`?** Репозиторий выглядит как коллекция объектов, а не как SQL-таблица. Слово `list` мы не берём намеренно: оно совпадает со встроенным типом `list`, и внутри класса это приводит к путанице (аннотация `list[Shipment]` перестаёт означать «список»).
+
+---
+
+### 3. Service: бизнес-правила и доменные исключения
+
+Сервис — место, где живут **правила нашего бизнеса**. Сегодня правило одно:
+
+> Публиковать можно только груз в статусе `draft`.
+
+```python
+async def publish(self, shipment_id: UUID) -> Shipment:
+    shipment = await self.get(shipment_id)                 # найти (или NotFoundError)
+    if shipment.status != ShipmentStatus.DRAFT:            # правило
+        raise ConflictError("Only draft shipment can be published")
+    shipment.status = ShipmentStatus.PUBLISHED             # изменить
+    return await self._repository.save(shipment)           # сохранить
+```
+
+Классический порядок: **получить → проверить правило → изменить → сохранить**. Почти любой метод сервиса устроен так.
+
+**Доменные исключения.** Когда правило нарушено, сервис «кричит» исключением, но **своим**, не HTTP-шным:
+
+| Исключение | Значит | В HTTP станет |
+|---|---|---|
+| `NotFoundError` | Объекта нет | 404 |
+| `ConflictError` | Действие противоречит текущему состоянию | 409 |
+
+Они лежат в `app/core/exceptions.py`, потому что нужны всем модулям. Это как раз те «правила бизнеса, не знающие про HTTP», о которых говорили на прошлом уроке.
+
+> ⚠️ **Временное решение.** Сегодня роутер сам перехватывает исключения (`try/except`) и превращает их в `HTTPException`. Это придётся писать в каждом эндпоинте — посмотри, как быстро код начнёт повторяться. На уроке 2.3 мы вынесем это в **один общий обработчик**, и `try/except` из роутеров исчезнут.
+
+---
+
+### 4. Dependency Injection (внедрение зависимостей)
+
+#### Идея
+
+**Зависимость** — то, без чего класс не может работать. Сервису нужен репозиторий.
+
+Есть два способа дать сервису репозиторий.
+
+**Плохо: сервис создаёт зависимость сам.**
+```python
+class ShipmentService:
+    def __init__(self) -> None:
+        self._repository = InMemoryShipmentRepository()   # ⛔ жёстко прописали конкретный класс
+```
+
+Теперь сервис навсегда привязан к хранилищу в памяти. Хотим PostgreSQL — переписываем сервис. Хотим протестировать без базы — не получится.
+
+**Хорошо: зависимость приходит снаружи.**
+```python
+class ShipmentService:
+    def __init__(self, repository: ShipmentRepository) -> None:   # ✅ принимаем «что-то с контрактом»
+        self._repository = repository
+```
+
+Сервис не знает и не хочет знать, какое именно хранилище ему дали. Он знает только контракт (`ShipmentRepository`).
+
+Это и есть **Dependency Injection** (DI): не «создай сам», а «возьми то, что тебе передали».
+
+Аналогия: повар получает продукты от кладовщика, а не идёт сам на рынок. Сегодня кладовщик достаёт продукты со склада в подвале, завтра с нового склада — повар ничего не заметит.
+
+#### Кто передаёт зависимости
+
+Кто-то всё же должен собрать цепочку «репозиторий → сервис → роутер». В FastAPI это делает механизм **`Depends`**:
+
+```python
+# dependencies.py
+def get_shipment_repository() -> ShipmentRepository:
+    return _repository                              # отдаём репозиторий
+
+ShipmentRepositoryDep = Annotated[ShipmentRepository, Depends(get_shipment_repository)]
+
+def get_shipment_service(repository: ShipmentRepositoryDep) -> ShipmentService:
+    return ShipmentService(repository)              # собираем сервис из репозитория
+
+ShipmentServiceDep = Annotated[ShipmentService, Depends(get_shipment_service)]
+```
+
+```python
+# router.py
+@router.post("/{shipment_id}/publish")
+async def publish_shipment(shipment_id: UUID, service: ShipmentServiceDep): ...
+```
+
+Как FastAPI это читает: «Эндпоинту нужен `service`. Чтобы его получить, вызову `get_shipment_service`. Ему нужен `repository`, значит, сначала вызову `get_shipment_repository`». Цепочка строится автоматически, при **каждом запросе**.
+
+`Annotated[Тип, Depends(...)]` — современный способ записи (так рекомендует документация FastAPI). Вынос в псевдонимы (`ShipmentRepositoryDep`, `ShipmentServiceDep`) делает сигнатуры короткими. Имена у псевдонимов должны быть разными.
+
+**Главная ловушка: один экземпляр хранилища.** `get_shipment_service` вызывается на каждый запрос и каждый раз создаёт **новый** сервис. Если бы и репозиторий создавался заново на каждый запрос, словарь с грузами каждый раз был бы пустым, и данные «терялись» бы между запросами. Поэтому `_repository` создаётся **один раз при загрузке модуля**, а функция лишь отдаёт его. С PostgreSQL проблемы не будет: данные хранит база, а не объект.
+
+---
+
+### 5. SOLID на живом коде
+
+SOLID — пять принципов проектирования. Не нужно зубрить: достаточно видеть их в коде.
+
+| Принцип | Суть | Где у нас |
+|---|---|---|
+| **S** — Single Responsibility (единственная ответственность) | У каждого класса одна причина для изменений | Router, Service и Repository делают каждый своё |
+| **O** — Open/Closed (открыт для расширения, закрыт для изменений) | Новое поведение добавляем новым кодом, а не правкой старого | Новое хранилище = новый класс; сервис не трогаем |
+| **L** — Liskov Substitution (подстановка) | Любую реализацию контракта можно подставить вместо другой | `InMemoryRepository` и будущий `SqlAlchemyRepository` взаимозаменяемы |
+| **I** — Interface Segregation (разделение интерфейсов) | Контракт маленький и точный, без лишних методов | В `ShipmentRepository` четыре метода, нужных сервису |
+| **D** — Dependency Inversion (инверсия зависимостей) | Верхние слои зависят от **контракта**, а не от конкретного класса | Сервис принимает `ShipmentRepository` (контракт), а не `InMemoryShipmentRepository` |
+
+Важнее всего для нас **S** и **D**: они объясняют, почему вообще есть слои и DI. Остальные три «приходят» автоматически, если эти два соблюдены.
+
+Подробнее и с примерами — в источниках в конце урока.
+
+---
+
+## 🛠️ Совместная работа (55 мин)
+
+### Шаг 0. Подготовка (3 мин)
+
+```powershell
+docker compose up -d
+git switch main
+git pull
+git switch -c feature/shipments-in-memory
+```
+
+База сегодня нужна только для `/health`. Грузы пока живут в памяти.
+
+---
+
+### Шаг 1. Доменные исключения (3 мин)
+
+📄 **Новый файл: `app/core/exceptions.py`**:
+
+```python
+"""Доменные исключения: бизнес-ошибки, не привязанные к HTTP."""
+
+
+class AppError(Exception):
+    """Базовое исключение приложения."""
+
+
+class NotFoundError(AppError):
+    """Запрошенный объект не найден."""
+
+
+class ConflictError(AppError):
+    """Действие противоречит текущему состоянию объекта."""
+```
+
+Зачем общий родитель `AppError`? Позже можно будет одной строкой перехватывать «любую нашу бизнес-ошибку» (урок 2.3).
+
+---
+
+### Шаг 2. Сущность Shipment (7 мин)
+
+📄 **Новый файл: `app/modules/shipments/models.py`**:
+
+```python
+"""Сущность Shipment (груз) и её статусы.
+
+⚠️ Временно обычный dataclass. На этапе 3 заменим на SQLAlchemy-модель
+с теми же полями, поэтому сервис менять не придётся.
+"""
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from enum import StrEnum
+from uuid import UUID, uuid7
+
+
+class ShipmentStatus(StrEnum):
+    DRAFT = "draft"
+    PUBLISHED = "published"
+    CANCELLED = "cancelled"
+
+
+@dataclass
+class Shipment:
+    sender_id: UUID
+    title: str
+    weight_kg: int
+    origin_city: str
+    destination_city: str
+    description: str | None = None
+    status: ShipmentStatus = ShipmentStatus.DRAFT
+    id: UUID = field(default_factory=uuid7)
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+```
+
+**Разбор:**
+
+| Код | Что делает |
+|---|---|
+| `status: ShipmentStatus = ShipmentStatus.DRAFT` | Новый груз всегда начинается с черновика |
+| `field(default_factory=uuid7)` | Для каждого объекта вызывается `uuid7()` и создаётся **новый** id. Если написать просто `id: UUID = uuid7()`, id вычислился бы один раз при определении класса и у всех грузов был бы одинаковый |
+| `uuid7` | Идентификатор, упорядоченный по времени (появился в Python 3.14). Мы выбрали UUID v7 в схеме БД |
+| `datetime.now(UTC)` | Время всегда в UTC, без путаницы с часовыми поясами |
+| Поля без значения идут **раньше** полей со значением | Правило `dataclass`: иначе будет ошибка |
+
+Статусов пока три. `assigned` и `completed` добавим, когда появятся отклики и заказы.
+
+---
+
+### Шаг 3. Схемы Pydantic (7 мин)
+
+📄 **Файл: `app/modules/shipments/schemas.py`** (там сейчас только докстринг). Замени всё его содержимое на этот код:
+
+```python
+"""Pydantic-схемы модуля shipments: контракт API (что принимаем и что отдаём)."""
+
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.modules.shipments.models import ShipmentStatus
+
+
+class ShipmentCreate(BaseModel):
+    """Данные, которые отправитель присылает при создании груза."""
+
+    title: str = Field(min_length=3, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+    weight_kg: int = Field(gt=0, le=40_000)
+    origin_city: str = Field(min_length=2, max_length=100)
+    destination_city: str = Field(min_length=2, max_length=100)
+
+
+class ShipmentRead(BaseModel):
+    """Груз в ответе API."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    sender_id: UUID
+    title: str
+    description: str | None
+    weight_kg: int
+    origin_city: str
+    destination_city: str
+    status: ShipmentStatus
+    created_at: datetime
+```
+
+**Почему две схемы, а не одна?**
+
+| | `ShipmentCreate` (вход) | `ShipmentRead` (выход) |
+|---|---|---|
+| `id`, `created_at`, `status`, `sender_id` | ❌ Клиент **не должен** их присылать: их определяет сервер | ✅ Есть |
+| Ограничения (`min_length`, `gt=0`) | ✅ Проверяем то, что присылает клиент | Не нужны: данные уже наши |
+
+Если бы схема была одна, клиент мог бы прислать `"status": "published"` или чужой `sender_id` и обойти правила. Это уязвимость «mass assignment», она есть в списке OWASP, и разбирать её будем на этапе 8.
+
+`from_attributes=True` позволяет Pydantic прочитать данные **из обычного объекта** (нашего `dataclass`), а не только из словаря.
+
+`le=40_000` — максимум 40 тонн, разумный потолок для одной фуры. Нижнее подчёркивание в числе (`40_000`) Python игнорирует, оно нужно для читаемости.
+
+---
+
+### Шаг 4. Репозиторий: контракт и реализация в памяти (7 мин)
+
+📄 **Файл: `app/modules/shipments/repository.py`** (не `schemas.py`!). Замени всё его содержимое на этот код:
+
+```python
+"""Доступ к данным модуля shipments: запросы к БД. Бизнес-правил здесь нет."""
+
+from typing import Protocol
+from uuid import UUID
+
+from app.modules.shipments.models import Shipment
+
+
+class ShipmentRepository(Protocol):
+    """Контракт хранилища грузов: что умеет репозиторий, а не как."""
+
+    async def add(self, shipment: Shipment) -> Shipment: ...
+
+    async def get(self, shipment_id: UUID) -> Shipment | None: ...
+
+    async def list_all(self) -> list[Shipment]: ...
+
+    async def save(self, shipment: Shipment) -> Shipment: ...
+
+
+class InMemoryShipmentRepository:
+    """Хранит грузы в памяти процесса. Данные пропадают при перезапуске."""
+
+    def __init__(self) -> None:
+        self._items: dict[UUID, Shipment] = {}
+
+    async def add(self, shipment: Shipment) -> Shipment:
+        self._items[shipment.id] = shipment
+        return shipment
+
+    async def get(self, shipment_id: UUID) -> Shipment | None:
+        return self._items.get(shipment_id)
+
+    async def list_all(self) -> list[Shipment]:
+        return list(self._items.values())
+
+    async def save(self, shipment: Shipment) -> Shipment:
+        self._items[shipment.id] = shipment
+        return shipment
+```
+
+**Разбор:**
+
+- `dict[UUID, Shipment]` — словарь «id → груз». Это наша «таблица».
+- `get` возвращает `Shipment | None`: «груз или ничего». Решать, что делать при `None`, будет **сервис**: репозиторий не знает, ошибка это или нормально. Для него это просто «не нашёл».
+- `add` и `save` в памяти выглядят одинаково. В SQL они будут разные: `INSERT` и `UPDATE`. Поэтому в контракте они раздельные уже сейчас.
+- Методы `async`, хотя в памяти ничего не ждём. Ради контракта: с базой данных они **будут** ждать, а сервис не должен узнать о замене.
+
+---
+
+### Шаг 5. Сервис (8 мин)
+
+📄 **Файл: `app/modules/shipments/service.py`**. Замени всё его содержимое на этот код:
+
+```python
+"""Бизнес-правила модуля shipments: статусы, права, проверки. Не знает про HTTP."""
+
+from uuid import UUID
+
+from app.core.exceptions import ConflictError, NotFoundError
+from app.modules.shipments.models import Shipment, ShipmentStatus
+from app.modules.shipments.repository import ShipmentRepository
+from app.modules.shipments.schemas import ShipmentCreate
+
+
+class ShipmentService:
+    def __init__(self, repository: ShipmentRepository) -> None:
+        self._repository = repository
+
+    async def create(self, sender_id: UUID, data: ShipmentCreate) -> Shipment:
+        shipment = Shipment(sender_id=sender_id, **data.model_dump())
+        return await self._repository.add(shipment)
+
+    async def get(self, shipment_id: UUID) -> Shipment:
+        shipment = await self._repository.get(shipment_id)
+        if shipment is None:
+            raise NotFoundError("Shipment not found")
+        return shipment
+
+    async def list_all(self) -> list[Shipment]:
+        return await self._repository.list_all()
+
+    async def publish(self, shipment_id: UUID) -> Shipment:
+        shipment = await self.get(shipment_id)
+        if shipment.status != ShipmentStatus.DRAFT:
+            raise ConflictError("Only draft shipment can be published")
+        shipment.status = ShipmentStatus.PUBLISHED
+        return await self._repository.save(shipment)
+```
+
+**Разбор:**
+
+- **`__init__(self, repository: ShipmentRepository)`** — это и есть внедрение зависимости. Тип параметра — **контракт**, не конкретный класс.
+- **`Shipment(sender_id=sender_id, **data.model_dump())`**: `model_dump()` превращает Pydantic-объект в словарь `{"title": ..., "weight_kg": ...}`, а `**` раскрывает словарь в именованные аргументы. Это то же самое, что `Shipment(sender_id=..., title=..., weight_kg=...)`, только короче.
+- Откуда берётся `sender_id`? Не из тела запроса (клиент мог бы подставить чужой), а передаётся отдельным параметром: его определит сервер (по токену, в этапе 4).
+- **`publish` вызывает `self.get(...)`**, а не `self._repository.get(...)`: так «не найден» обрабатывается в одном месте и не дублируется.
+- Нигде нет слов `HTTP`, `status_code`, `Request`. Сервис можно вызвать откуда угодно.
+
+---
+
+### Шаг 6. Зависимости и роутер (10 мин)
+
+**6.1.** 📄 **Новый файл: `app/modules/shipments/dependencies.py`**:
+
+```python
+"""Фабрики зависимостей модуля shipments для Depends."""
+
+from typing import Annotated
+
+from fastapi import Depends
+
+from app.modules.shipments.repository import (
+    InMemoryShipmentRepository,
+    ShipmentRepository,
+)
+from app.modules.shipments.service import ShipmentService
+
+# Один экземпляр на весь процесс: иначе данные «потеряются» между запросами.
+_repository = InMemoryShipmentRepository()
+
+
+def get_shipment_repository() -> ShipmentRepository:
+    return _repository
+
+
+ShipmentRepositoryDep = Annotated[ShipmentRepository, Depends(get_shipment_repository)]
+
+
+def get_shipment_service(repository: ShipmentRepositoryDep) -> ShipmentService:
+    return ShipmentService(repository)
+
+
+ShipmentServiceDep = Annotated[ShipmentService, Depends(get_shipment_service)]
+```
+
+> ⚠️ **У каждого алиаса своё имя.** Если назвать оба `ShipmentServiceDep`, `mypy` выдаст ошибку повторного определения. Хуже того, в Python 3.14 аннотации вычисляются лениво: FastAPI увидит второй вариант, и `get_shipment_service` окажется зависимым от самого себя. `ShipmentRepositoryDep` даёт репозиторий, `ShipmentServiceDep` даёт сервис.
+
+> 💡 **Это единственное место во всём модуле, которое знает, что мы используем `InMemoryShipmentRepository`.** Чтобы перейти на PostgreSQL, на уроке 3.5 мы поменяем несколько строк здесь, и всё остальное не заметит подмены.
+
+**6.2.** 📄 **Файл: `app/modules/shipments/router.py`** (замени всё содержимое):
+
+```python
+"""HTTP-слой модуля shipments: маршруты, коды ответов. Бизнес-логики и SQL здесь нет."""
+
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, status
+
+from app.core.exceptions import ConflictError, NotFoundError
+from app.modules.shipments.dependencies import ShipmentServiceDep
+from app.modules.shipments.models import Shipment
+from app.modules.shipments.schemas import ShipmentCreate, ShipmentRead
+
+router = APIRouter(prefix="/shipments", tags=["shipments"])
+
+# ⚠️ Заглушка: настоящего пользователя будем брать из токена (этап 4).
+CURRENT_SENDER_ID = UUID("00000000-0000-0000-0000-000000000001")
+
+
+@router.post("", response_model=ShipmentRead, status_code=status.HTTP_201_CREATED)
+async def create_shipment(
+    data: ShipmentCreate, service: ShipmentServiceDep
+) -> Shipment:
+    return await service.create(CURRENT_SENDER_ID, data)
+
+
+@router.get("", response_model=list[ShipmentRead])
+async def list_shipments(service: ShipmentServiceDep) -> list[Shipment]:
+    return await service.list_all()
+
+
+@router.get("/{shipment_id}", response_model=ShipmentRead)
+async def get_shipment(shipment_id: UUID, service: ShipmentServiceDep) -> Shipment:
+    try:
+        return await service.get(shipment_id)
+    except NotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+
+
+@router.post("/{shipment_id}/publish", response_model=ShipmentRead)
+async def publish_shipment(shipment_id: UUID, service: ShipmentServiceDep) -> Shipment:
+    try:
+        return await service.publish(shipment_id)
+    except NotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except ConflictError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=str(error)) from error
+```
+
+**Разбор:**
+
+| Код | Зачем |
+|---|---|
+| `APIRouter(prefix="/shipments", ...)` | Все маршруты модуля начинаются с `/shipments`. Пути в декораторах короче: `""` вместо `"/shipments"` |
+| `response_model=ShipmentRead` | FastAPI отфильтрует ответ по схеме (лишние поля не утекут) и опишет его в Swagger |
+| `-> Shipment` (а не `ShipmentRead`) | Функция честно возвращает `Shipment` из сервиса. В `ShipmentRead` его превращает FastAPI |
+| `status_code=201` | Создание ресурса → `201 Created` |
+| `from error` | Сохраняет цепочку исключений для отладки. Ruff потребует его сам (правило B904) |
+| `CURRENT_SENDER_ID` | Заглушка. После этапа 4 будет `Depends(get_current_user)` |
+
+**Посмотри на повторение:** блоки `try/except NotFoundError` написаны дважды. После 5 эндпоинтов их будет 15. Это сигнал, что нужен общий обработчик: урок 2.3.
+
+**6.3.** 📄 **Файл: `app/main.py`** (замени всё содержимое), подключаем роутер:
+
+```python
+from fastapi import FastAPI
+
+from app.modules.shipments.router import router as shipments_router
+from app.modules.system.router import router as system_router
+
+app = FastAPI(
+    title="Freight Marketplace API",
+    version="0.1.0",
+)
+
+app.include_router(system_router)
+app.include_router(shipments_router)
+```
+
+---
+
+### Шаг 7. Запуск и проверка (7 мин)
+
+Сначала проверки кода:
+
+```powershell
+poetry run ruff format .
 poetry run ruff check .
-poetry run ruff format --check .
 poetry run mypy app
 ```
 
-Что ты должен увидеть:
-- **ruff check** — `F401`: `os` импортирован, но не используется; `I001`: импорты не отделены от кода;
-- **ruff format --check** — «File would be reformatted»: файл оформлен не по стандарту, и Ruff показывает, что именно поменяет;
-- **mypy** — `Function is missing a type annotation`: функция без аннотаций типов (это требует `strict`).
+Запусти сервер:
 
-**3.** Исправь сам:
-- удали ненужный импорт;
-- добавь типы: `a: int`, `b: int`, возвращает `int`;
-- запусти `poetry run ruff format .` — он сам выровняет код.
+```powershell
+poetry run fastapi dev app/main.py
+```
 
-**4.** Снова запусти `poetry run mypy app`. Теперь MyPy должен найти **новую** ошибку — какую? Подумай, почему она появилась только после того, как ты добавил типы.
+Открой http://127.0.0.1:8000/docs. Теперь там две группы: `system` и `shipments`. Пройди сценарий прямо в Swagger (**Try it out** → **Execute**):
+
+| # | Действие | Ожидаемый результат |
+|---|---|---|
+| 1 | `POST /shipments` с телом ниже | `201`, `"status": "draft"`, скопируй `id` |
+| 2 | `POST /shipments` с `"weight_kg": 0` | `422` — Pydantic отклонил |
+| 3 | `GET /shipments/{id}` с твоим id | `200` |
+| 4 | `GET /shipments/{id}` с выдуманным id (например, заменить последнюю цифру) | `404` |
+| 5 | `POST /shipments/{id}/publish` | `200`, `"status": "published"` |
+| 6 | Тот же запрос ещё раз | `409` — правило сработало |
+| 7 | `GET /shipments` | Список из одного груза |
+
+Тело для шага 1:
+```json
+{
+  "title": "Перевозка мебели",
+  "weight_kg": 500,
+  "origin_city": "Ташкент",
+  "destination_city": "Самарканд"
+}
+```
+
+**Обязательно проверь:** остановись (`Ctrl+C`), запусти заново и сделай `GET /shipments`. Список **пустой**. Данные хранились в памяти процесса и исчезли. Это ожидаемое поведение, и именно поэтому нам нужна база данных.
+
+---
+
+### Шаг 8. Зачем всё это: проверяем сервис без FastAPI и без базы (5 мин)
+
+Покажем, что даёт DI. Создай **временный** файл `app/demo_service.py`:
+
+```python
+import asyncio
+from uuid import UUID, uuid4
+
+from app.core.exceptions import ConflictError
+from app.modules.shipments.models import Shipment
+from app.modules.shipments.schemas import ShipmentCreate
+from app.modules.shipments.service import ShipmentService
+
+
+class FakeRepository:
+    """Поддельное хранилище: нигде не нужно подключаться."""
+
+    def __init__(self) -> None:
+        self.items: dict[UUID, Shipment] = {}
+
+    async def add(self, shipment: Shipment) -> Shipment:
+        self.items[shipment.id] = shipment
+        return shipment
+
+    async def get(self, shipment_id: UUID) -> Shipment | None:
+        return self.items.get(shipment_id)
+
+    async def list_all(self) -> list[Shipment]:
+        return list(self.items.values())
+
+    async def save(self, shipment: Shipment) -> Shipment:
+        return shipment
+
+
+async def main() -> None:
+    service = ShipmentService(FakeRepository())
+    data = ShipmentCreate(
+        title="Мебель",
+        weight_kg=500,
+        origin_city="Ташкент",
+        destination_city="Самарканд",
+    )
+    shipment = await service.create(uuid4(), data)
+    await service.publish(shipment.id)
+    try:
+        await service.publish(shipment.id)
+    except ConflictError as error:
+        print("Правило сработало:", error)
+
+
+asyncio.run(main())
+```
+
+Запусти:
+
+```powershell
+poetry run python -m app.demo_service
+```
+
+Вывод: `Правило сработало: Only draft shipment can be published`.
+
+**Что здесь произошло.** Мы проверили бизнес-правило **без** HTTP, без Swagger, без базы данных и без запуска сервера. Мы дали сервису `FakeRepository`, а он этого даже не заметил: у «фальшивки» те же методы, что в контракте. Именно так на уроке 3.7 мы будем писать быстрые тесты.
+
+Прогони `poetry run mypy app`: MyPy подтвердит, что `FakeRepository` подходит под контракт `ShipmentRepository`, хотя нигде не написано, что он от него наследуется (`Protocol` в действии).
+
+**После проверки удали `app/demo_service.py`:** это был учебный файл, в репозиторий он не идёт.
+
+---
+
+## 🧑‍💻 Практика: добавь отмену груза (15 мин)
+
+Теперь самостоятельно. Задача — повторить весь путь «правило → сервис → роутер» ещё раз.
+
+**Задание.** Реализуй `POST /shipments/{shipment_id}/cancel`.
+
+**Правила:**
+- груз в статусе `draft` или `published` можно отменить → статус `cancelled`, ответ `200`;
+- груз в любом другом статусе (например, уже `cancelled`) → `409 Conflict`;
+- груз не найден → `404`.
+
+**Где что менять:**
+1. `service.py`: новый метод `cancel`. Построй по образцу `publish`: получить → проверить → изменить → сохранить.
+2. `router.py`: новый эндпоинт. Скопируй `publish_shipment` и поменяй под отмену.
+3. **Репозиторий и схемы трогать не нужно.** Если ты это сделал, остановись и подумай, почему это не требуется.
+
+**Проверь в Swagger:** создай груз → `cancel` (200) → `cancel` ещё раз (409) → `publish` отменённого (409).
 
 <details>
-<summary>💡 Ответ на вопрос из пункта 4</summary>
+<summary>💡 Подсказка</summary>
 
-`add("1", "2")` — в функцию, которая ждёт `int`, передаются строки. Пока у функции не было типов, MyPy не знал, что она ожидает, и проверить вызов не мог. Аннотации типов — это «контракт», и MyPy проверяет, что все соблюдают его. Именно поэтому строгий режим полезен: без типов половина проверок просто не работает.
+Условие в сервисе можно записать как «статус **не входит** в допустимый набор»: `if shipment.status not in {ShipmentStatus.DRAFT, ShipmentStatus.PUBLISHED}:`. Так при появлении новых статусов (`assigned`, `completed`) отмена автоматически останется запрещённой для них.
 
 </details>
 
-**5.** Исправь вызов на `add(1, 2)`, убедись, что все три проверки проходят без ошибок, и **удали** `app/playground.py` — это был учебный файл, в репозиторий он не идёт.
+<details>
+<summary>✅ Решение (смотри после своей попытки)</summary>
 
-📤 **Пришли мне в чат:**
-1. Ссылку на свой репозиторий на GitHub.
-2. Вывод команды `git log --oneline`.
+**`service.py`**, добавь метод в класс `ShipmentService`:
+```python
+    async def cancel(self, shipment_id: UUID) -> Shipment:
+        shipment = await self.get(shipment_id)
+        if shipment.status not in {ShipmentStatus.DRAFT, ShipmentStatus.PUBLISHED}:
+            raise ConflictError("Only draft or published shipment can be cancelled")
+        shipment.status = ShipmentStatus.CANCELLED
+        return await self._repository.save(shipment)
+```
 
-Я проверю структуру репозитория, `.gitignore` и `pyproject.toml`.
+**`router.py`**, добавь в конец:
+```python
+@router.post("/{shipment_id}/cancel", response_model=ShipmentRead)
+async def cancel_shipment(shipment_id: UUID, service: ShipmentServiceDep) -> Shipment:
+    try:
+        return await service.cancel(shipment_id)
+    except NotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except ConflictError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=str(error)) from error
+```
+
+Заметь: репозиторий не менялся совсем: он умеет `get` и `save`, и этого хватает любому правилу. Тот же `try/except` теперь в **третьем** эндпоинте. Скоро избавимся.
+
+</details>
+
+---
+
+## 📦 Коммиты и Pull Request (в конце урока)
+
+Проверки:
+```powershell
+poetry run ruff format .
+poetry run ruff check .
+poetry run mypy app
+```
+
+Коммиты (формат `тип: описание`, **без пробела** перед двоеточием):
+```powershell
+git add app/
+git commit -m "feat: add shipments module with in-memory repository"
+
+git add docs/
+git commit -m "docs: add lesson 1.2"
+
+git push -u origin feature/shipments-in-memory
+```
+
+Если ты сделал практику отдельно, лучше выделить её в свой коммит: `feat: add shipment cancellation`.
+
+**Pull Request:** на GitHub → **Compare & pull request**:
+- **Title:** `feat: shipments module with in-memory repository`
+- **Description:**
+  ```text
+  - add Shipment entity, schemas, repository (Protocol + in-memory), service, router
+  - business rules: publish draft, cancel draft/published
+  - domain exceptions in core
+
+  How to test: poetry run fastapi dev app/main.py → /docs → shipments
+  ```
+- **Files changed** → прочитай → **Squash and merge** → **Delete branch**.
+
+```powershell
+git switch main
+git pull
+git branch -D feature/shipments-in-memory
+```
 
 ---
 
@@ -557,67 +867,64 @@ poetry run mypy app
 
 | Решение | Варианты | Выбор | Почему | Минус |
 |---|---|---|---|---|
-| Менеджер зависимостей | pip+venv / Poetry / uv | Poetry | Зрелый, популярен в компаниях, lock-файл, группы зависимостей | Python ставится отдельно; медленнее uv |
-| Режим Poetry | Пакет / приложение | `package-mode = false` | Мы пишем сервис, а не библиотеку для PyPI | — |
-| Где лежит `.venv` | В профиле пользователя / в проекте | В проекте | VS Code находит сам, легко удалить и пересоздать | — |
-| Версия Python | 3.13 / 3.14 / 3.15 | 3.14 | Стабильные сборки всех нужных библиотек | Не самая свежая версия |
-| MyPy | Обычный / строгий | Строгий | Весь стек построен на типах; привыкнуть с начала проще | Больше аннотаций в коде |
-| Репозиторий | Приватный / публичный | Публичный | Портфолио + бесплатный безлимитный CI | Код виден всем (секретов в нём нет) |
-| Коммиты | Свободный формат / Conventional Commits | Conventional Commits | Понятная история, стандарт индустрии | Нужно привыкнуть |
+| Контракт репозитория | Абстрактный класс (`ABC`) / `Protocol` | `Protocol` | Реализации не обязаны наследоваться, проще тестовые заглушки | Контракт нигде не «прописан» в наследовании, нужно доверять MyPy |
+| Начальное хранилище | Сразу PostgreSQL / в памяти | В памяти | Отлаживаем логику и API без базы; потом меняем только репозиторий | Данные пропадают при перезапуске |
+| Сущность | SQLAlchemy-модель сразу / `dataclass` | `dataclass` | Не тянем БД в урок про архитектуру | Придётся заменить (но поля те же) |
+| Ошибки сервиса | `HTTPException` / доменные исключения | Доменные исключения | Сервис не зависит от HTTP, его можно вызвать из Celery и тестов | Нужно переводить в HTTP (урок 2.3) |
+| Схемы | Одна на всё / отдельные на вход и выход | Отдельные | Клиент не может подставить `id`, `status`, `sender_id` | Чуть больше кода |
+| Сборка зависимостей | Вручную / `Depends` | `Depends` | Встроено в FastAPI, цепочки собираются сами, легко подменять в тестах | Нужно понять, как работает |
 
 ---
 
 ## ✅ Результаты урока
 
-- [ ] Установлены Git, Python 3.14, Poetry 2.x.
-- [ ] В проекте есть `pyproject.toml`, `poetry.lock`, `.gitignore`, папка `.venv` (не в git).
-- [ ] Ruff и MyPy настроены и проходят без ошибок.
-- [ ] Репозиторий опубликован на GitHub, в истории 2 осмысленных коммита.
-- [ ] Понимаю, зачем нужны виртуальное окружение, lock-файл, линтер, форматтер и тайп-чекер.
+- [ ] Модуль `shipments` работает: create, list, get, publish, cancel.
+- [ ] Публикация и отмена подчиняются бизнес-правилам (`409` при нарушении).
+- [ ] Могу объяснить, что такое Repository, Service и DI своими словами.
+- [ ] `FakeRepository` подошёл под контракт без изменения сервиса.
+- [ ] Ruff и MyPy проходят без ошибок.
+- [ ] Ветка слита через Pull Request.
 
 ## 🧠 Проверка знаний
 
-Ответь сам, потом открой ответ.
-
-**1. Зачем каждому проекту своё виртуальное окружение?**
+**1. Зачем сервис принимает `ShipmentRepository` (контракт), а не `InMemoryShipmentRepository`?**
 <details><summary>Ответ</summary>
-Чтобы у разных проектов могли быть разные версии одних и тех же библиотек и они не ломали друг друга. Окружение изолирует зависимости проекта от системы и других проектов.
+Чтобы сервис не зависел от конкретного хранилища. Когда появится PostgreSQL, мы подставим другой репозиторий, а сервис менять не придётся. Это принцип инверсии зависимостей (D из SOLID). Ещё в тестах можно подставить поддельный репозиторий.
 </details>
 
-**2. Чем `pyproject.toml` отличается от `poetry.lock`? Какой из них редактируют руками?**
+**2. Почему `_repository` в `dependencies.py` создаётся один раз при загрузке модуля, а не внутри `get_shipment_repository()`?**
 <details><summary>Ответ</summary>
-`pyproject.toml` описывает, что нужно проекту (диапазоны версий) и настройки инструментов — его редактируют руками или через `poetry add`. `poetry.lock` хранит точные версии всех пакетов, чтобы у всех ставилось одно и то же, — его создаёт Poetry, руками не трогают. Оба коммитятся.
+Функция вызывается на каждый запрос. Если бы хранилище создавалось внутри неё, на каждый запрос появлялся бы новый пустой словарь, и данные терялись бы между запросами. С PostgreSQL это не проблема: данные хранит база, а не объект.
 </details>
 
-**3. Почему `.env` добавляют в `.gitignore` заранее, ещё до создания файла?**
+**3. Почему сервис бросает `ConflictError`, а не `HTTPException(409)`?**
 <details><summary>Ответ</summary>
-Если `.env` с паролями хоть раз попадёт в коммит, он останется в истории git навсегда, даже после удаления. На публичном GitHub его найдут боты. Защиту ставят заранее, чтобы ошибка была невозможна.
+Сервис выражает правила бизнеса и не должен знать про HTTP: тогда его можно вызвать из фоновой задачи Celery или из теста. Код 409 назначает верхний слой (роутер, позже общий обработчик ошибок).
 </details>
 
-**4. Чем линтер отличается от тайп-чекера? Приведи по примеру ошибки.**
+**4. Почему две схемы, `ShipmentCreate` и `ShipmentRead`?**
 <details><summary>Ответ</summary>
-Линтер (Ruff) ищет подозрительный код и нарушения стиля: неиспользуемый импорт, неопределённая переменная. Тайп-чекер (MyPy) проверяет, что типы данных совпадают: строку передали в функцию, которая ждёт число.
+Поля `id`, `status`, `sender_id`, `created_at` определяет сервер, клиент не должен их присылать. Если бы схема была одна, он мог бы подставить `"status": "published"` и обойти бизнес-правило (уязвимость mass assignment).
 </details>
 
-**5. Зачем Ruff и MyPy поставлены в группу `dev`, а не в обычные зависимости?**
+**5. Что в коде повторяется и что с этим сделаем?**
 <details><summary>Ответ</summary>
-Они нужны только во время разработки. На production-сервере проект ставится без dev-группы (`poetry install --without dev`) — меньше размер, меньше лишних пакетов и потенциальных уязвимостей.
+Блоки `try/except NotFoundError / ConflictError` в каждом эндпоинте. В уроке 2.3 заменим их одним общим обработчиком исключений, и роутеры станут короче.
 </details>
 
 ## ➡️ Следующий урок
 
-**Урок 0.3 — Первый запуск.**
-Поднимем PostgreSQL 18 в Docker одной командой (без установки базы в систему), напишем минимальное FastAPI-приложение с эндпоинтом `/health`, который проверяет, что база доступна, и запишем инструкцию запуска в `docs/guides/setup.md`.
+**Урок 1.3 — Проектирование REST API.**
+Подумаем над API до написания кода: как называть ресурсы, какие методы и коды ответов использовать, как возвращать ошибки, как делать пагинацию и версионирование (`/api/v1`). Результат урока — документ `docs/architecture/api-design.md` со списком всех эндпоинтов MVP.
 
 > 📚 **Источники**
 >
 > 🇷🇺 На русском:
-> - Pro Git — бесплатная книга о Git (официальный перевод): https://git-scm.com/book/ru/v2
-> - Conventional Commits — соглашение о коммитах: https://www.conventionalcommits.org/ru/v1.0.0/
-> - Хабр — «Poetry — прекрасная альтернатива pip (шпаргалка)»: https://habr.com/ru/post/593529/
->   ⚠️ Статья 2021 года, под Poetry 1.x: зависимости там записываются в `[tool.poetry.dependencies]`, а у нас Poetry 2.x пишет в стандартные `[project]` и `[dependency-groups]`. Команды (`add`, `install`, `run`) те же.
+> - FastAPI — «Классы как зависимости» (как работает `Depends`): https://fastapi.tiangolo.com/ru/tutorial/dependencies/classes-as-dependencies
+> - FastAPI — «Тестирование зависимостей с переопределениями» (как подменять зависимости, пригодится в уроке 3.7): https://fastapi.tiangolo.com/ru/advanced/testing-dependencies/
+> - Документация Python — `typing` (раздел про `Protocol`): https://docs.python.org/ru/3/library/typing.html
+> - Tproger — «Принципы SOLID в Python на примерах» (2023): https://tproger.ru/articles/principy-solid-python
 >
-> 🇬🇧 Официальная документация (только на английском):
-> - Poetry: https://python-poetry.org/docs/
-> - Ruff — настройка: https://docs.astral.sh/ruff/configuration/
-> - MyPy — строгий режим: https://mypy.readthedocs.io/en/stable/getting_started.html#strict-mode-and-configuration
+> 🇬🇧 Только на английском (перевода нет):
+> - Martin Fowler — Repository: https://martinfowler.com/eaaCatalog/repository.html
+> - Pydantic — Models: https://docs.pydantic.dev/latest/concepts/models/
